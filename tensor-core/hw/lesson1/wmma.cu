@@ -46,21 +46,21 @@ HOST_DEVICE_INLINE
 int div_ceil(int a, int b) { return (a % b != 0) ? (a / b + 1) : (a / b); }
 
 template <const int WMMA_M, const int WMMA_N, const int WMMA_K, typename scalar_t>
-__global__ void wmma_gemm_m16n16k16_naive_kernel(const scalar_t *A, const scalar_t *B,
-                                 float *C, int M, int N, int K) {
+__global__ void wmma_gemm_m16n16k16_naive_kernel(const scalar_t* A, const scalar_t* B,
+  float* C, int M, int N, int K) {
   // Leading dimensions.
   int A_start = blockIdx.y * WMMA_M * K;
   int B_start = blockIdx.x * WMMA_N;
 
   wmma::fragment<wmma::matrix_a, WMMA_M, WMMA_N, WMMA_K, scalar_t, wmma::row_major>
-      a_frag;
+    a_frag;
   wmma::fragment<wmma::matrix_b, WMMA_M, WMMA_N, WMMA_K, scalar_t, wmma::row_major>
-      b_frag;
+    b_frag;
   wmma::fragment<wmma::accumulator, WMMA_M, WMMA_N, WMMA_K, float> c_frag;
   wmma::fill_fragment(c_frag, 0.0f);
-  
+
   int BK = div_ceil(K, WMMA_K);
-  for(int i = 0; i < BK; i++) {
+  for (int i = 0; i < BK; i++) {
     int A_offset = A_start + i * WMMA_K;
     int B_offset = B_start + i * WMMA_K * N;
     wmma::load_matrix_sync(a_frag, A + A_offset, K);
@@ -86,10 +86,10 @@ torch::Tensor wmma_gemm_m16n16k16_naive(torch::Tensor A, torch::Tensor B) {
   CHECK_INPUT(A);
   CHECK_INPUT(B);
   TORCH_CHECK(A.scalar_type() == B.scalar_type(),
-              "A and B must have the same dtype");
+    "A and B must have the same dtype");
   TORCH_CHECK(A.scalar_type() == torch::kHalf ||
-                  A.scalar_type() == torch::kBFloat16,
-              "only float16 and bfloat16 are supported");
+    A.scalar_type() == torch::kBFloat16,
+    "only float16 and bfloat16 are supported");
 
   const int M = A.size(0);
   const int K = A.size(1);
@@ -100,10 +100,10 @@ torch::Tensor wmma_gemm_m16n16k16_naive(torch::Tensor A, torch::Tensor B) {
   constexpr int WMMA_N = 16;
   constexpr int WMMA_K = 16;
   TORCH_CHECK(M % WMMA_M == 0 && N % WMMA_N == 0 && K % WMMA_K == 0,
-              "this naive WMMA kernel requires M, N, K to be multiples of 16");
+    "this naive WMMA kernel requires M, N, K to be multiples of 16");
 
   c10::cuda::CUDAGuard device_guard(A.device());
-  auto C = torch::empty({M, N}, A.options().dtype(torch::kFloat32));
+  auto C = torch::empty({ M, N }, A.options().dtype(torch::kFloat32));
 
   dim3 block(WARP_SIZE);
   dim3 grid(N / WMMA_N, M / WMMA_M);
@@ -111,16 +111,17 @@ torch::Tensor wmma_gemm_m16n16k16_naive(torch::Tensor A, torch::Tensor B) {
 
   if (A.scalar_type() == torch::kHalf) {
     wmma_gemm_m16n16k16_naive_kernel<WMMA_M, WMMA_N, WMMA_K, half>
-        <<<grid, block, 0, stream>>>(
-            reinterpret_cast<const half *>(A.data_ptr<at::Half>()),
-            reinterpret_cast<const half *>(B.data_ptr<at::Half>()),
-            C.data_ptr<float>(), M, N, K);
-  } else {
+      <<<grid, block, 0, stream>>>(
+        reinterpret_cast<const half*>(A.data_ptr<at::Half>()),
+        reinterpret_cast<const half*>(B.data_ptr<at::Half>()),
+        C.data_ptr<float>(), M, N, K);
+  }
+  else {
     wmma_gemm_m16n16k16_naive_kernel<WMMA_M, WMMA_N, WMMA_K, __nv_bfloat16>
-        <<<grid, block, 0, stream>>>(
-            reinterpret_cast<const __nv_bfloat16 *>(A.data_ptr<at::BFloat16>()),
-            reinterpret_cast<const __nv_bfloat16 *>(B.data_ptr<at::BFloat16>()),
-            C.data_ptr<float>(), M, N, K);
+      <<<grid, block, 0, stream>>>(
+        reinterpret_cast<const __nv_bfloat16*>(A.data_ptr<at::BFloat16>()),
+        reinterpret_cast<const __nv_bfloat16*>(B.data_ptr<at::BFloat16>()),
+        C.data_ptr<float>(), M, N, K);
   }
 
   C10_CUDA_KERNEL_LAUNCH_CHECK();
@@ -129,5 +130,5 @@ torch::Tensor wmma_gemm_m16n16k16_naive(torch::Tensor A, torch::Tensor B) {
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("wmma_gemm_m16n16k16_naive", &wmma_gemm_m16n16k16_naive,
-        "Naive 16x16x16 WMMA GEMM with FP32 accumulator");
+    "Naive 16x16x16 WMMA GEMM with FP32 accumulator");
 }
